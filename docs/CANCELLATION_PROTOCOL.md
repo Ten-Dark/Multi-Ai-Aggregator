@@ -1,7 +1,7 @@
 # Cancellation Protocol
+Status: Stages 1–5 implemented; full regression and packaged verification remain. The Main-process MCPWorkers Tool Router client cancellation foundation is also implemented and fixture-tested; it is not wired into the task UI/IPC loop.
+Scope: Electron Renderer, Main Process, Zen WebSocket Bridge, Zen Extension, and the isolated Main-process Tool Router client.
 
-Status: Stages 1–5 implemented; full regression and packaged verification remain
-Scope: Electron Renderer, Main Process, Zen WebSocket Bridge, Zen Extension  
 Compatibility: additive protocol revision; no change to authentication or extension-origin pinning
 Protocol baseline: Zen Extension 0.3.0 introduced task-correlated send responses and cancellation. The current extension source version is defined by `zen-extension/manifest.json`.
 
@@ -277,3 +277,12 @@ IPC handlers must use the existing trusted-sender assertion and strict ID valida
 6. Full regression: typecheck, all security/integration tests, packaging, packaged smoke test.
 
 Each stage is committed separately with Conventional Commits. Do not push unless explicitly requested.
+
+## 12. MCPWorkers Tool Router client cancellation foundation
+
+The Main-process Tool Router client uses the MCP SDK's per-request `AbortSignal` for `tools/list` and `tools/call`. The client does not retry or replay a call after cancellation or an unknown outcome. `ToolRouterSessionManager` owns independent live sessions keyed by the Agent Profile ID supplied by a trusted caller; its `closeProfile()` aborts a pending handshake and closes only that profile's session, and `closeAll()` aborts pending handshakes and closes all sessions. These lifecycle methods are not yet wired to app shutdown or the task registry.
+
+This is currently a protocol foundation only. It is not connected to the Renderer, task registry, batch cancellation UI, DevKit credential handoff or a production Worker. The future task orchestrator must own the task-level AbortController and pass its signal into the selected profile session. Renderer must never receive the caller token or invoke the MCP client directly.
+
+
+Fixture tests verify tool-call cancellation, no automatic retry, abort and timeout during initialization, pending profile-close cleanup and per-profile session isolation. These tests do not establish end-to-end cancellation through a real MCPWorkers Worker.

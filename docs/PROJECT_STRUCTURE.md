@@ -7,11 +7,12 @@ This document describes the current repository layout. It distinguishes implemen
 | Path | Responsibility |
 |---|---|
 | `src/main/` | Electron Main process: IPC, browser discovery, update checks, Zen bridge and task coordination |
+| `src/main/mcp/` | Main-process MCP client/session manager for MCPWorkers Tool Router; no renderer access or credential persistence |
 | `src/renderer/` | React renderer and UI state/presentation |
 | `src/shared/` | Contracts and data types shared between Main and Renderer |
 | `preload/` | Narrow contextBridge API exposed to the renderer |
 | `zen-extension/` | Browser extension source: background worker, content scripts, popup and manifest |
-| `scripts/*.test.mjs` | Node test-runner suites, including security and integration regressions |
+| `scripts/*.test.mjs` | Node test-runner suites, including security, integration and Tool Router client regressions |
 | `scripts/*.mjs` | Build, packaging, smoke and explicitly invoked diagnostic utilities |
 | `docs/` | Current architecture, ADRs, protocols, baselines and operational documentation |
 | `docs/archive/` | Historical audit and forensic material; not authoritative for current implementation |
@@ -38,4 +39,4 @@ This document describes the current repository layout. It distinguishes implemen
 
 ## Architecture status
 
-The implemented runtime remains Zen-specific. `docs/BROWSER_INTEGRATION_ARCHITECTURE.md` and `docs/adr/0001-user-browser-first-integration.md` define the accepted browser-neutral target. Do not treat planned browser families, multi-connector routing or self-healing as implemented until code and tests demonstrate them. Preserve Main-owned task lifecycle and the cancellation contract during future migrations.
+The implemented browser runtime remains Zen-specific. A Main-process MCPWorkers Tool Router client/session manager now exists as a protocol foundation, but it is not wired to renderer IPC, UI, task execution or DevKit credential handoff. `docs/BROWSER_INTEGRATION_ARCHITECTURE.md` and `docs/adr/0001-user-browser-first-integration.md` define the accepted browser-neutral target. The Tool Router boundary and deferred integration gates are in `docs/MCPWORKERS_TOOL_ROUTER_CLIENT.md` and `docs/adr/0002-mcpworkers-tool-router-client.md`. Do not treat planned browser families, multi-connector routing, MCP tool execution or self-healing as implemented until code and tests demonstrate them. Preserve Main-owned task lifecycle and the cancellation contract during future migrations.
