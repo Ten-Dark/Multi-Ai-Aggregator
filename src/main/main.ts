@@ -5,6 +5,8 @@ import { registerAggregatorIpc } from './ipc.js'
 import { BrowserDiscoveryService } from './browser/browser-discovery.js'
 import { registerUpdateIpc } from './updates.js'
 import type { AggregatorEvent } from '../shared/types.js'
+import { ToolRouterSessionManager } from './mcp/tool-router-session-manager.js'
+import { createToolRouterControlChannelFromFd, type ToolRouterControlChannel } from './mcp/tool-router-control-channel.js'
 
 app.setName('Multi-AI Aggregator')
 
@@ -14,6 +16,8 @@ if (!gotSingleInstanceLock) {
   app.quit()
 } else {
   let aggregator: ZenBridge | null = null
+  let toolRouterSessions: ToolRouterSessionManager | null = null
+  let toolRouterControlChannel: ToolRouterControlChannel | null = null
   const browserDiscovery = new BrowserDiscoveryService()
   let quitting = false
 
@@ -35,6 +39,16 @@ if (!gotSingleInstanceLock) {
     .whenReady()
     .then(async () => {
       Menu.setApplicationMenu(null)
+
+      toolRouterSessions = new ToolRouterSessionManager()
+      if (process.env.DEVKIT_CONTROL_FD === '3') {
+        try {
+          toolRouterControlChannel = createToolRouterControlChannelFromFd(toolRouterSessions, 3)
+          toolRouterControlChannel.start()
+        } catch {
+          console.error('[tool-router] DevKit control channel could not be initialized.')
+        }
+      }
 
       aggregator = new ZenBridge(app.getPath('userData'), emit)
       try {
@@ -80,11 +94,12 @@ if (!gotSingleInstanceLock) {
     quitting = true
     event.preventDefault()
     const instance = aggregator
-    if (!instance) {
-      app.quit()
-      return
-    }
-    void instance.close().finally(() => app.quit())
+    const sessions = toolRouterSessions
+    const controlChannel = toolRouterControlChannel
+    void Promise.allSettled([
+      instance?.close() ?? Promise.resolve(),
+      controlChannel?.close() ?? sessions?.closeAll() ?? Promise.resolve(),
+    ]).finally(() => app.quit())
   })
 
   process.on('uncaughtException', (error) => {
