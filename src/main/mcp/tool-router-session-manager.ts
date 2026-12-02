@@ -79,6 +79,11 @@ export class ToolRouterSessionManager {
     }
   }
 
+  getConnectedProfiles(): string[] {
+    this.assertOpen()
+    return [...this.sessions.keys()].sort()
+  }
+
   async listTools(profileId: string, signal?: AbortSignal): Promise<Tool[]> {
     return await this.requireSession(profileId).listTools(signal)
   }
