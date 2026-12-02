@@ -8,6 +8,8 @@
 - [Browser Integration Roadmap](./BROWSER_INTEGRATION_ROADMAP.md) — implementation phases, tasks, dependencies, and acceptance criteria.
 - [ADR 0001 — User-Browser-First Integration](./adr/0001-user-browser-first-integration.md) — accepted decision and rejected alternatives.
 - [Provider Runtime Architecture](./PROVIDER_RUNTIME_ARCHITECTURE.md) — legacy proposal for app-owned sessions and provider automation; its app-owned-session-first host decision is superseded by the Browser Integration Architecture.
+- [MCPWorkers Tool Router Client](./MCPWORKERS_TOOL_ROUTER_CLIENT.md) — Main-process MCP client, per-Agent-Profile session isolation, credential boundaries and deferred integration gates.
+- [ADR 0002 — MCPWorkers Tool Router Client](./adr/0002-mcpworkers-tool-router-client.md) — accepted client boundary and security constraints.
 - [Provider Runtime Roadmap](./PROVIDER_RUNTIME_ROADMAP.md) — legacy provider automation/session workstream; browser-host decisions are governed by the Browser Integration Roadmap.
 - [Provider Runtime Readiness Baseline](./PROVIDER_RUNTIME_BASELINE.md) — current diagnostic evidence, readiness blockers, and go/no-go decision.
 - [Zen Extension Packaging](./ZEN_EXTENSION_PACKAGING.md) — reproducible XPI build and manual update/pairing procedure.

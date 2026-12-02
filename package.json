@@ -18,6 +18,7 @@
     "dist": "npm run build && electron-builder --publish never && node scripts/copy-windows-installer.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "ws": "^8.23.0"
   },
   "devDependencies": {
