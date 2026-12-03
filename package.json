@@ -66,5 +66,10 @@
       "allowToChangeInstallationDirectory": true
     },
     "artifactName": "Multi-AI-Aggregator-Setup-${version}.${ext}"
+  },
+  "overrides": {
+    "minimatch@9.0.9": "11.0.10",
+    "minimatch@10.2.6": "11.0.10",
+    "tar@7.5.24": "8.1.0"
   }
 }
