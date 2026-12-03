@@ -113,3 +113,79 @@ test('Tool Router control channel rejects non-loopback endpoints without exposin
   assert.equal(harness.calls.length, 0)
   await harness.channel.close()
 })
+
+
+test('Tool Router control channel closes when a chunk leaves an oversized partial line', async () => {
+  const harness = createHarness()
+  harness.channel.start()
+  await harness.nextMessage()
+
+  const request = JSON.stringify({
+    protocolVersion: 1,
+    requestId: 'status-before-oversized-tail',
+    type: 'tool-router.get-status',
+  })
+  harness.input.write(request + '\\n' + 'x'.repeat(64 * 1024 + 1))
+
+  assert.deepEqual(harness.calls.at(-1), ['close-all'])
+  await harness.channel.close()
+})
+
+test('Tool Router control channel closes an oversized line without a newline', async () => {
+  const harness = createHarness()
+  harness.channel.start()
+  await harness.nextMessage()
+
+  harness.input.write('x'.repeat(64 * 1024 + 1))
+  assert.deepEqual(harness.calls.at(-1), ['close-all'])
+  await harness.channel.close()
+})
+
+test('Tool Router control channel processes multiple complete requests from one chunk', async () => {
+  const harness = createHarness()
+  harness.channel.start()
+  await harness.nextMessage()
+
+  const request = id => JSON.stringify({
+    protocolVersion: 1,
+    requestId: id,
+    type: 'tool-router.get-status',
+  })
+  harness.input.write(request('batch-1') + '\\n' + request('batch-2') + '\\n')
+
+  const first = await harness.nextMessage()
+  const second = await harness.nextMessage()
+  assert.equal(first.requestId, 'batch-1')
+  assert.equal(second.requestId, 'batch-2')
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+  await harness.channel.close()
+})
+
+test('Tool Router control channel accepts a line exactly at the byte limit', async () => {
+  const harness = createHarness()
+  harness.channel.start()
+  await harness.nextMessage()
+
+  const base = JSON.stringify({
+    protocolVersion: 1,
+    requestId: 'limit',
+    type: 'tool-router.get-status',
+    extra: '',
+  })
+  const padding = 'x'.repeat(64 * 1024 - Buffer.byteLength(base, 'utf8'))
+  const line = JSON.stringify({
+    protocolVersion: 1,
+    requestId: 'limit',
+    type: 'tool-router.get-status',
+    extra: padding,
+  })
+  assert.equal(Buffer.byteLength(line, 'utf8'), 64 * 1024)
+
+  harness.input.write(line + '\\n')
+  const response = await harness.nextMessage()
+  assert.equal(response.ok, false)
+  assert.equal(response.requestId, 'limit')
+  assert.equal(harness.calls.some(call => call[0] === 'close-all'), false)
+  await harness.channel.close()
+})
