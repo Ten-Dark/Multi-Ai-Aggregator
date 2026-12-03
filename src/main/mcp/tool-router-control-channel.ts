@@ -4,6 +4,10 @@ import type { ToolRouterSessionManager } from './tool-router-session-manager.js'
 
 const CONTROL_PROTOCOL_VERSION = 1
 const MAX_CONTROL_LINE_BYTES = 64 * 1024
+const MAX_ACTIVE_CONTROL_REQUESTS = 8
+const MAX_PENDING_CONTROL_REQUESTS = 64
+const DEFAULT_DISCOVERY_TIMEOUT_MS = 10_000
+const MAX_DISCOVERY_TIMEOUT_MS = 30_000
 const PROFILE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const CALLER_TOKEN_PATTERN = /^mcpwtr_[A-Za-z0-9_-]{43}$/
 
@@ -12,6 +16,13 @@ interface ControlRequest {
   requestId: string
   type: string
   [key: string]: unknown
+}
+
+interface QueuedControlRequest {
+  request: ControlRequest
+  sequence: number
+  profileId?: string
+  controller?: AbortController
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,15 +62,28 @@ export interface ToolRouterControlChannelOptions {
   input: Readable
   output: Writable
   sessions: ToolRouterSessionManager
+  discoveryTimeoutMs?: number
 }
 
 export class ToolRouterControlChannel {
   private buffer = ''
-  private requestQueue: Promise<void> = Promise.resolve()
   private started = false
   private closed = false
+  private closePromise: Promise<void> | null = null
+  private sequence = 0
+  private readonly pendingRequests: QueuedControlRequest[] = []
+  private readonly activeTasks = new Set<Promise<void>>()
+  private readonly activeProfileOperations = new Map<string, QueuedControlRequest>()
+  private readonly discoveryTimeoutMs: number
 
-  constructor(private readonly options: ToolRouterControlChannelOptions) {}
+  constructor(private readonly options: ToolRouterControlChannelOptions) {
+    this.discoveryTimeoutMs = options.discoveryTimeoutMs ?? DEFAULT_DISCOVERY_TIMEOUT_MS
+    if (!Number.isSafeInteger(this.discoveryTimeoutMs)
+      || this.discoveryTimeoutMs < 100
+      || this.discoveryTimeoutMs > MAX_DISCOVERY_TIMEOUT_MS) {
+      throw new Error(`Tool Router discovery timeout must be between 100 and ${MAX_DISCOVERY_TIMEOUT_MS} milliseconds.`)
+    }
+  }
 
   start(): void {
     if (this.started) throw new Error('Tool Router control channel has already started.')
@@ -72,17 +96,32 @@ export class ToolRouterControlChannel {
   }
 
   async close(): Promise<void> {
+    if (this.closePromise) return await this.closePromise
     if (this.closed) return
     this.closed = true
     this.options.input.removeListener('data', this.onData)
     this.options.input.removeListener('end', this.onEnd)
     this.options.input.removeListener('error', this.onEnd)
     this.options.input.destroy()
-    this.options.output.end()
-    await this.options.sessions.closeAll().catch(() => undefined)
+
+    for (const operation of this.activeProfileOperations.values()) {
+      operation.controller?.abort()
+    }
+    for (const queued of this.pendingRequests.splice(0)) {
+      this.clearRequestToken(queued.request)
+    }
+
+    const closeAll = this.options.sessions.closeAll().catch(() => undefined)
+    this.closePromise = (async () => {
+      await Promise.allSettled([...this.activeTasks])
+      await closeAll
+      this.options.output.end()
+    })()
+    await this.closePromise
   }
 
   private readonly onData = (chunk: Buffer | string): void => {
+    if (this.closed) return
     const text = chunk.toString()
     if (Buffer.isBuffer(chunk)) chunk.fill(0)
     this.buffer += text
@@ -99,16 +138,10 @@ export class ToolRouterControlChannel {
         void this.close()
         return
       }
-      if (line) {
-        this.requestQueue = this.requestQueue
-          .then(() => this.handleLine(line))
-          .catch(() => undefined)
-      }
+      if (line) this.enqueueLine(line)
       newlineIndex = this.buffer.indexOf('\n')
     }
 
-    // Enforce the bound on the remaining partial line after complete messages
-    // have been consumed from this chunk.
     if (Buffer.byteLength(this.buffer, 'utf8') > MAX_CONTROL_LINE_BYTES) {
       void this.close()
     }
@@ -118,7 +151,7 @@ export class ToolRouterControlChannel {
     void this.close()
   }
 
-  private async handleLine(line: string): Promise<void> {
+  private enqueueLine(line: string): void {
     let parsed: unknown
     try {
       parsed = JSON.parse(line)
@@ -133,10 +166,87 @@ export class ToolRouterControlChannel {
     }
 
     const request = parsed as ControlRequest
+    const sequence = ++this.sequence
+    const profileId = (request.type === 'tool-router.connect' || request.type === 'tool-router.disconnect')
+      && typeof request.profileId === 'string'
+      && PROFILE_ID_PATTERN.test(request.profileId)
+      ? request.profileId
+      : undefined
+    const validDisconnect = request.type === 'tool-router.disconnect'
+      && profileId !== undefined
+      && hasOnlyKeys(request, ['protocolVersion', 'requestId', 'type', 'profileId'])
+
+    if (validDisconnect) this.cancelQueuedConnects(profileId, sequence)
+
+    const queueLimit = validDisconnect
+      ? MAX_PENDING_CONTROL_REQUESTS + MAX_ACTIVE_CONTROL_REQUESTS
+      : MAX_PENDING_CONTROL_REQUESTS
+    if (this.pendingRequests.length >= queueLimit) {
+      this.writeFailure(request, 'TOOL_ROUTER_CONTROL_BUSY', 'Tool Router control channel is busy.')
+      this.clearRequestToken(request)
+      return
+    }
+
+    const queued: QueuedControlRequest = { request, sequence, profileId }
+    if (validDisconnect && profileId) {
+      const active = this.activeProfileOperations.get(profileId)
+      if (active?.request.type === 'tool-router.connect') active.controller?.abort()
+    }
+
+    this.pendingRequests.push(queued)
+    this.schedule()
+  }
+
+  private cancelQueuedConnects(profileId: string, beforeSequence: number): void {
+    for (let index = this.pendingRequests.length - 1; index >= 0; index -= 1) {
+      const queued = this.pendingRequests[index]
+      if (queued.profileId !== profileId
+        || queued.request.type !== 'tool-router.connect'
+        || queued.sequence >= beforeSequence) continue
+
+      this.pendingRequests.splice(index, 1)
+      this.writeFailure(
+        queued.request,
+        'TOOL_ROUTER_CONNECT_FAILED',
+        'Tool Router connection was cancelled.',
+      )
+      this.clearRequestToken(queued.request)
+    }
+  }
+
+  private schedule(): void {
+    if (this.closed) return
+
+    while (this.activeTasks.size < MAX_ACTIVE_CONTROL_REQUESTS) {
+      const index = this.pendingRequests.findIndex((queued) =>
+        !queued.profileId || !this.activeProfileOperations.has(queued.profileId))
+      if (index < 0) return
+
+      const [queued] = this.pendingRequests.splice(index, 1)
+      if (queued.profileId) {
+        if (queued.request.type === 'tool-router.connect') queued.controller = new AbortController()
+        this.activeProfileOperations.set(queued.profileId, queued)
+      }
+
+      let task: Promise<void>
+      task = this.handleRequest(queued).finally(() => {
+        this.activeTasks.delete(task)
+        if (queued.profileId && this.activeProfileOperations.get(queued.profileId) === queued) {
+          this.activeProfileOperations.delete(queued.profileId)
+        }
+        this.schedule()
+      })
+      this.activeTasks.add(task)
+    }
+  }
+
+  private async handleRequest(queued: QueuedControlRequest): Promise<void> {
+    const { request } = queued
     try {
       let result: unknown
       if (request.type === 'tool-router.connect') {
-        result = await this.connectProfile(request)
+        if (!queued.controller) throw new Error('Tool Router connection controller is unavailable.')
+        result = await this.connectProfile(request, queued.controller.signal)
       } else if (request.type === 'tool-router.disconnect') {
         result = await this.disconnectProfile(request)
       } else if (request.type === 'tool-router.get-status') {
@@ -149,23 +259,13 @@ export class ToolRouterControlChannel {
       }
       this.write({ type: 'response', requestId: request.requestId, ok: true, result })
     } catch {
-      const code = request.type === 'tool-router.connect'
-        ? 'TOOL_ROUTER_CONNECT_FAILED'
-        : request.type === 'tool-router.disconnect'
-          ? 'TOOL_ROUTER_DISCONNECT_FAILED'
-          : 'TOOL_ROUTER_CONTROL_REQUEST_FAILED'
-      this.write({
-        type: 'response',
-        requestId: request.requestId,
-        ok: false,
-        error: { code, message: 'Tool Router control request failed.' },
-      })
+      this.writeFailure(request, this.errorCodeFor(request))
     } finally {
-      if (typeof request.callerToken === 'string') request.callerToken = ''
+      this.clearRequestToken(request)
     }
   }
 
-  private async connectProfile(request: ControlRequest): Promise<{
+  private async connectProfile(request: ControlRequest, signal: AbortSignal): Promise<{
     profileId: string
     connected: true
     toolCount: number
@@ -184,9 +284,11 @@ export class ToolRouterControlChannel {
     await this.options.sessions.connect(request.profileId, {
       endpoint: request.endpoint,
       callerToken,
+      signal,
     })
     try {
-      const tools = await this.options.sessions.listTools(request.profileId)
+      const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(this.discoveryTimeoutMs)])
+      const tools = await this.options.sessions.listTools(request.profileId, discoverySignal)
       const toolNames = tools.map(tool => tool.name).filter(name => typeof name === 'string').slice(0, 2_048)
       return {
         profileId: request.profileId,
@@ -207,6 +309,27 @@ export class ToolRouterControlChannel {
     assertProfileId(request.profileId)
     await this.options.sessions.closeProfile(request.profileId)
     return { profileId: request.profileId, disconnected: true }
+  }
+
+  private errorCodeFor(request: ControlRequest): string {
+    return request.type === 'tool-router.connect'
+      ? 'TOOL_ROUTER_CONNECT_FAILED'
+      : request.type === 'tool-router.disconnect'
+        ? 'TOOL_ROUTER_DISCONNECT_FAILED'
+        : 'TOOL_ROUTER_CONTROL_REQUEST_FAILED'
+  }
+
+  private writeFailure(request: ControlRequest, code: string, message = 'Tool Router control request failed.'): void {
+    this.write({
+      type: 'response',
+      requestId: request.requestId,
+      ok: false,
+      error: { code, message },
+    })
+  }
+
+  private clearRequestToken(request: ControlRequest): void {
+    if (typeof request.callerToken === 'string') request.callerToken = ''
   }
 
   private write(message: Record<string, unknown>): void {
