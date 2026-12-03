@@ -125,7 +125,7 @@ test('Tool Router control channel closes when a chunk leaves an oversized partia
     requestId: 'status-before-oversized-tail',
     type: 'tool-router.get-status',
   })
-  harness.input.write(request + '\\n' + 'x'.repeat(64 * 1024 + 1))
+  harness.input.write(request + '\n' + 'x'.repeat(64 * 1024 + 1))
 
   assert.deepEqual(harness.calls.at(-1), ['close-all'])
   await harness.channel.close()
@@ -151,7 +151,7 @@ test('Tool Router control channel processes multiple complete requests from one 
     requestId: id,
     type: 'tool-router.get-status',
   })
-  harness.input.write(request('batch-1') + '\\n' + request('batch-2') + '\\n')
+  harness.input.write(request('batch-1') + '\n' + request('batch-2') + '\n')
 
   const first = await harness.nextMessage()
   const second = await harness.nextMessage()
@@ -182,7 +182,7 @@ test('Tool Router control channel accepts a line exactly at the byte limit', asy
   })
   assert.equal(Buffer.byteLength(line, 'utf8'), 64 * 1024)
 
-  harness.input.write(line + '\\n')
+  harness.input.write(line + '\n')
   const response = await harness.nextMessage()
   assert.equal(response.ok, false)
   assert.equal(response.requestId, 'limit')
