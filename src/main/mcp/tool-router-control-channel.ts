@@ -106,6 +106,12 @@ export class ToolRouterControlChannel {
       }
       newlineIndex = this.buffer.indexOf('\n')
     }
+
+    // Enforce the bound on the remaining partial line after complete messages
+    // have been consumed from this chunk.
+    if (Buffer.byteLength(this.buffer, 'utf8') > MAX_CONTROL_LINE_BYTES) {
+      void this.close()
+    }
   }
 
   private readonly onEnd = (): void => {
