@@ -806,3 +806,45 @@ select {
 .update-version { color: var(--text-soft); font-size: 11px; }
 .update-panel p { margin: 3px 0 0; color: var(--text-soft); font-size: 12px; }
 @media (max-width: 700px) { .update-panel { align-items: stretch; flex-direction: column; } }
+
+.runtime-providers-panel { gap: 14px; }
+.runtime-providers-header { align-items: flex-start; }
+.runtime-provider-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.runtime-provider-card { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-soft); }
+.runtime-provider-card-head, .runtime-task-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.runtime-provider-card h3, .runtime-provider-form h3 { margin: 0; color: var(--text); font-size: 14px; }
+.runtime-provider-card .hint { margin: 4px 0; }
+.runtime-endpoint { margin: 6px 0; color: var(--text-soft); font-size: 11px; overflow-wrap: anywhere; }
+.runtime-provider-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0; color: var(--text-soft); font-size: 11px; }
+.runtime-provider-actions { margin-top: 10px; }
+.runtime-batch-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-soft); }
+.runtime-synthesis-panel { display: grid; gap: 12px; padding: 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-soft); }
+.runtime-synthesis-panel .panel-header { align-items: flex-end; }
+.runtime-synthesis-panel h3 { margin: 0; color: var(--text); font-size: 13px; }
+.runtime-synthesis-controls { display: flex; align-items: flex-end; gap: 10px; }
+.runtime-synthesis-controls label { display: grid; gap: 5px; color: var(--text-soft); font-size: 11px; }
+.runtime-synthesis-controls select { min-width: 180px; }
+.runtime-synthesis-panel .runtime-task-result { margin-top: 0; border-top: 0; padding-top: 0; }
+.runtime-batch-controls strong { color: var(--text); font-size: 13px; }
+.runtime-batch-controls .hint { margin: 3px 0; }
+.runtime-selection-count { color: var(--text-soft); font-size: 11px; }
+.runtime-provider-select { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; color: var(--text-soft); font-size: 11px; white-space: nowrap; }
+.runtime-provider-select input { width: auto; margin: 0; }
+.runtime-provider-form { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
+.runtime-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.runtime-form-grid label { display: grid; gap: 5px; color: var(--text-soft); font-size: 12px; }
+.runtime-form-grid label span { font-weight: 600; }
+.runtime-form-grid input { width: 100%; min-width: 0; }
+.runtime-form-wide { grid-column: 1 / -1; }
+.runtime-clear-key { display: flex; align-items: center; gap: 8px; color: var(--text-soft); font-size: 12px; }
+.runtime-clear-key input { width: auto; }
+.runtime-notice { margin: 0; color: var(--text-soft); font-size: 12px; }
+.runtime-task-result { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.runtime-task-result pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 12px; }
+@media (max-width: 620px) {
+  .runtime-providers-header, .runtime-batch-controls { flex-direction: column; align-items: stretch; }
+  .runtime-synthesis-panel .panel-header, .runtime-synthesis-controls { flex-direction: column; align-items: stretch; }
+  .runtime-synthesis-controls select { width: 100%; }
+  .runtime-form-grid { grid-template-columns: 1fr; }
+  .runtime-form-wide { grid-column: auto; }
+}

@@ -23,7 +23,18 @@ const bridge = {
   sendAll: (p) => calls.push(['all', p]), sendOne: (m, p) => calls.push(['one', m, p]),
   synthesize: (r) => calls.push(['synth', r]),
 }
-register(() => bridge)
+const providerService = {
+  list: () => [],
+  inspect: () => [],
+  save: (config) => calls.push(['provider-save', config]),
+  remove: (providerId) => calls.push(['provider-remove', providerId]),
+  startTask: (providerId, prompt) => calls.push(['provider-task', providerId, prompt]),
+  startBatch: (providerIds, prompt) => calls.push(['provider-batch', providerIds, prompt]),
+  cancelTask: (taskId) => calls.push(['provider-cancel', taskId]),
+  cancelBatch: (batchId) => calls.push(['provider-cancel-batch', batchId]),
+  synthesizeBatch: (providerId, batchId, prompt) => calls.push(['provider-synthesis', providerId, batchId, prompt]),
+}
+register(() => bridge, { discover: () => ({}) }, providerService)
 const event = { sender: win.webContents, senderFrame: { parent: null, url: 'http://localhost:5173/' } }
 const invoke = (channel, ...args) => handlers.get(channel)(event, ...args)
 
@@ -46,6 +57,29 @@ test('rejects malformed synthesis payloads without side effects', async () => {
     await assert.rejects(invoke('aggregator:synthesize', value))
   }
   assert.equal(calls.length, n)
+})
+
+test('validates runtime provider IPC payloads and delegates only trusted requests', async () => {
+  const n = calls.length
+  await assert.rejects(invoke('aggregator:saveRuntimeProvider', null))
+  await assert.rejects(invoke('aggregator:removeRuntimeProvider', 'Invalid ID'))
+  await assert.rejects(invoke('aggregator:startRuntimeProviderTask', 'Invalid ID', 'prompt'))
+  await assert.rejects(invoke('aggregator:startRuntimeProviderTask', 'local-api', ' '))
+  await assert.rejects(invoke('aggregator:startRuntimeProviderBatch', [], 'prompt'))
+  await assert.rejects(invoke('aggregator:startRuntimeProviderBatch', ['local-api'], ' '))
+  await assert.rejects(invoke('aggregator:cancelRuntimeProviderTask', 'not-a-uuid'))
+  await assert.rejects(invoke('aggregator:cancelRuntimeProviderBatch', 'not-a-uuid'))
+  await assert.rejects(invoke('aggregator:synthesizeRuntimeBatch', 'Invalid ID', 'not-a-uuid', 'prompt'))
+  assert.equal(calls.length, n)
+
+  await invoke('aggregator:startRuntimeProviderTask', 'local-api', 'prompt')
+  await invoke('aggregator:startRuntimeProviderBatch', ['local-api', 'qwen-api'], 'prompt')
+  await invoke('aggregator:synthesizeRuntimeBatch', 'synth-api', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'original prompt')
+  assert.deepEqual(calls.slice(n), [
+    ['provider-task', 'local-api', 'prompt'],
+    ['provider-batch', ['local-api', 'qwen-api'], 'prompt'],
+    ['provider-synthesis', 'synth-api', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'original prompt'],
+  ])
 })
 
 test('rejects untrusted frames and accepts valid requests', async () => {

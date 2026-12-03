@@ -1,6 +1,6 @@
 # Multi-AI Aggregator
 
-Локальное Electron-приложение для работы с ChatGPT, Qwen и DeepSeek через браузер пользователя и Zen Bridge.
+Локальное Electron-приложение для работы с ChatGPT, Qwen и DeepSeek через браузер пользователя и Zen Bridge. Дополнительно поддерживает независимые OpenAI-compatible API-профили и локальные модели через отдельный Provider Runtime.
 
 ## Быстрый старт
 
@@ -16,12 +16,18 @@ npm run dev
 ```powershell
 npm run typecheck       # проверка TypeScript
 npm run test:security   # сборка и весь автоматизированный набор тестов
+$env:MAI_ALLOW_ISOLATED_RUNTIME_SMOKE = "1"
+npm run smoke:runtime    # UI smoke в отдельном временном Electron-профиле
 npm run build:extension # собрать и проверить XPI для Zen
 npm run release:metadata # сгенерировать update manifest и версию расширения
 npm run pack            # распакованный Electron-пакет для локальной проверки
 npm run dist            # Windows NSIS installer
 npm run clean           # удалить только локальные build outputs
 ```
+
+## Для AI-агентов и разработчиков
+
+Начинайте с [Agent Entry Guide](docs/AGENT_ENTRY_GUIDE.md): в нём собраны архитектура, актуальные точки входа, границы ответственности, статус и порядок работы без необходимости читать весь репозиторий.
 
 ## Куда смотреть
 

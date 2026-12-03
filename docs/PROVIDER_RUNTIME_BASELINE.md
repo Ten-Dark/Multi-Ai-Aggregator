@@ -1,5 +1,14 @@
 # Provider Runtime Readiness Baseline
 
+## Scope clarification — 2026-12-01
+
+The no-go decision recorded in the historical browser-provider baseline below applies to **new features on the Zen web-chat automation path** until real authenticated provider E2E and the listed P1 readiness evidence are complete. It must not be interpreted as a prohibition on a separate, additive documented-API/local-endpoint runtime.
+
+A generic OpenAI-compatible API/local Provider Runtime is now present in the 2026-12-01 working tree under `src/main/providers/`, with profile management, encrypted API-key persistence through Electron `safeStorage`, batch execution, cancellation and synthesis. It remains a separate transport from free ChatGPT/Qwen/DeepSeek browser sessions. On 2026-12-01 the current working tree passed `npm run typecheck`, `npm run test:security` (**139/139**), `git diff --check`, and the opt-in isolated `npm run smoke:runtime` (profile creation, API batch execution and synthesis). A subsequent SSE reliability slice additionally requires the explicit `[DONE]` completion marker, caps accumulated output at 1,000,000 characters and raw SSE input at 4,000,000 characters, preserves bounded partial text, and distinguishes stream failure from user cancellation. These are local automated checks, not a released commit, external-provider E2E, or packaged release verification.
+
+See [OpenAI-Compatible Provider Profiles](./OPENAI_COMPATIBLE_PROVIDER.md) and [Agent Entry Guide](./AGENT_ENTRY_GUIDE.md). Re-run verification after any further changes. The historical baseline and browser-provider blockers below are retained without rewriting their original evidence.
+
+
 **Recorded:** 2026-11-21  
 **Repository baseline:** `27fba3b2fed2e33ae66e42a6a13a7bc78384a499`  
 **Branch:** `main` (was synchronized with `origin/main` when this baseline was recorded)  
