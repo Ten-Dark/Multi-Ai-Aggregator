@@ -1,9 +1,11 @@
-import { app, BrowserWindow, Menu } from 'electron'
+import { app, BrowserWindow, Menu, safeStorage } from 'electron'
+import path from 'node:path'
 import { createWindow, getMainWindow } from './window.js'
 import { ZenBridge } from './zen/bridge.js'
 import { registerAggregatorIpc } from './ipc.js'
 import { BrowserDiscoveryService } from './browser/browser-discovery.js'
 import { registerUpdateIpc } from './updates.js'
+import { ProviderService } from './providers/provider-service.js'
 import type { AggregatorEvent } from '../shared/types.js'
 import { ToolRouterSessionManager } from './mcp/tool-router-session-manager.js'
 import { createToolRouterControlChannelFromFd, type ToolRouterControlChannel } from './mcp/tool-router-control-channel.js'
@@ -16,6 +18,7 @@ if (!gotSingleInstanceLock) {
   app.quit()
 } else {
   let aggregator: ZenBridge | null = null
+  let providerService: ProviderService | null = null
   let toolRouterSessions: ToolRouterSessionManager | null = null
   let toolRouterControlChannel: ToolRouterControlChannel | null = null
   const browserDiscovery = new BrowserDiscoveryService()
@@ -57,12 +60,24 @@ if (!gotSingleInstanceLock) {
         console.error('[aggregator] Zen bridge startup failed:', error)
       }
 
+      providerService = new ProviderService(
+        path.join(app.getPath('userData'), 'providers.json'),
+        safeStorage,
+        (event) => emit(event),
+      )
+      try {
+        await providerService.initialize()
+      } catch (error) {
+        console.warn('[provider-runtime] Provider configuration could not be fully loaded:', error instanceof Error ? error.message : 'Unknown configuration error.')
+      }
+
       registerAggregatorIpc(
         () => {
           if (!aggregator) throw new Error('Приложение ещё не готово.')
           return aggregator
         },
         browserDiscovery,
+        providerService,
       )
 
       const window = createWindow()
@@ -98,6 +113,7 @@ if (!gotSingleInstanceLock) {
     const controlChannel = toolRouterControlChannel
     void Promise.allSettled([
       instance?.close() ?? Promise.resolve(),
+      providerService?.dispose() ?? Promise.resolve(),
       controlChannel?.close() ?? sessions?.closeAll() ?? Promise.resolve(),
     ]).finally(() => app.quit())
   })

@@ -140,11 +140,55 @@ export interface ZenConnectionInfo {
   providerConnectors?: Record<ModelId, string | null>
 }
 
+export interface RuntimeProviderConfigInput {
+  id: string
+  label: string
+  baseUrl: string
+  model: string
+  apiKey?: string
+  clearApiKey?: boolean
+}
+
+export interface RuntimeProviderSummary {
+  id: string
+  label: string
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+  availability: 'ready' | 'not-configured' | 'unsupported' | 'degraded'
+  transport: 'official-api' | 'browser-ui' | 'desktop' | 'local-runtime'
+  supportsStreaming: boolean
+  supportsCancellation: boolean
+  configError?: string
+}
+
+export interface RuntimeProviderSession {
+  providerId: string
+  status: string
+  checkedAt: number
+  message?: string
+}
+
+export interface RuntimeTaskEvent {
+  type: 'runtime-task'
+  taskId: TaskId
+  batchId?: TaskId
+  sourceBatchId?: TaskId
+  purpose?: 'answer' | 'synthesis'
+  providerId: string
+  status: 'running' | 'cancelling' | 'done' | 'error' | 'cancelled'
+  text?: string
+  error?: string
+  partial?: boolean
+  updatedAt: number
+}
+
 export type AggregatorEvent =
   | { type: 'browser'; browser: BrowserInfo }
   | { type: 'session'; session: SessionInfo }
   | { type: 'model'; result: ModelResult }
   | { type: 'zen-connection'; connection: ZenConnectionInfo }
+  | RuntimeTaskEvent
 export interface AppUpdateCheck {
   currentVersion: string
   latestVersion?: string
@@ -160,6 +204,15 @@ export interface AppUpdateResult {
 }
 
 export interface AggregatorApi {
+  getRuntimeProviders: () => Promise<RuntimeProviderSummary[]>
+  inspectRuntimeProviders: () => Promise<RuntimeProviderSession[]>
+  saveRuntimeProvider: (config: RuntimeProviderConfigInput) => Promise<RuntimeProviderSummary[]>
+  removeRuntimeProvider: (providerId: string) => Promise<void>
+  startRuntimeProviderTask: (providerId: string, prompt: string) => Promise<{ taskId: TaskId }>
+  startRuntimeProviderBatch: (providerIds: string[], prompt: string) => Promise<{ batchId: TaskId; tasks: Array<{ providerId: string; taskId: TaskId }> }>
+  cancelRuntimeProviderTask: (taskId: TaskId) => Promise<{ accepted: boolean; confirmed: boolean; message?: string }>
+  cancelRuntimeProviderBatch: (batchId: TaskId) => Promise<{ accepted: number; rejected: number }>
+  synthesizeRuntimeBatch: (providerId: string, batchId: TaskId, originalPrompt: string) => Promise<{ taskId: TaskId }>
   getBrowserInfo: () => Promise<BrowserInfo>
   getBrowserDiscovery: () => Promise<BrowserDiscoverySnapshot>
   launchBrowser: () => Promise<BrowserInfo>

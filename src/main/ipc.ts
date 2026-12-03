@@ -5,6 +5,8 @@ import type { ZenBridge } from './zen/bridge.js'
 import type { BrowserDiscoveryService } from './browser/browser-discovery.js'
 import { isTaskId } from './zen/protocol.js'
 import { isTrustedIpcSender } from './ipc-security.js'
+import type { RuntimeProviderConfigInput } from '../shared/types.js'
+import type { ProviderService } from './providers/provider-service.js'
 
 const MAX_PROMPT_CHARS = 300_000
 const MAX_COPY_CHARS = 2_000_000
@@ -104,7 +106,75 @@ function validateSynthesisRequest(value: unknown): SynthesisRequest {
 export function registerAggregatorIpc(
   getBridge: () => ZenBridge,
   browserDiscovery: BrowserDiscoveryService,
+  providerService: ProviderService,
 ): void {
+  ipcMain.handle('aggregator:getRuntimeProviders', async (event) => {
+    assertTrustedSender(event)
+    return providerService.list()
+  })
+
+  ipcMain.handle('aggregator:inspectRuntimeProviders', async (event) => {
+    assertTrustedSender(event)
+    return providerService.inspect()
+  })
+
+  ipcMain.handle('aggregator:saveRuntimeProvider', async (event, config: unknown) => {
+    assertTrustedSender(event)
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      throw new Error('Некорректная конфигурация провайдера.')
+    }
+    return providerService.save(config as RuntimeProviderConfigInput)
+  })
+
+  ipcMain.handle('aggregator:removeRuntimeProvider', async (event, providerId: unknown) => {
+    assertTrustedSender(event)
+    if (typeof providerId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(providerId)) {
+      throw new Error('Некорректный ID провайдера.')
+    }
+    await providerService.remove(providerId)
+  })
+
+  ipcMain.handle('aggregator:startRuntimeProviderTask', async (event, providerId: unknown, prompt: unknown) => {
+    assertTrustedSender(event)
+    if (typeof providerId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(providerId)) {
+      throw new Error('Некорректный ID провайдера.')
+    }
+    assertPrompt(prompt)
+    return providerService.startTask(providerId, prompt)
+  })
+
+  ipcMain.handle('aggregator:startRuntimeProviderBatch', async (event, providerIds: unknown, prompt: unknown) => {
+    assertTrustedSender(event)
+    if (!Array.isArray(providerIds) || providerIds.length < 1 || providerIds.length > 20 ||
+        providerIds.some((providerId) => typeof providerId !== 'string')) {
+      throw new Error('Некорректный список API-провайдеров.')
+    }
+    assertPrompt(prompt)
+    return providerService.startBatch(providerIds, prompt)
+  })
+
+  ipcMain.handle('aggregator:cancelRuntimeProviderBatch', async (event, batchId: unknown) => {
+    assertTrustedSender(event)
+    if (!isTaskId(batchId)) throw new Error('Некорректный идентификатор группы задач.')
+    return providerService.cancelBatch(batchId)
+  })
+
+  ipcMain.handle('aggregator:synthesizeRuntimeBatch', async (event, providerId: unknown, batchId: unknown, originalPrompt: unknown) => {
+    assertTrustedSender(event)
+    if (typeof providerId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(providerId)) {
+      throw new Error('Некорректный ID провайдера синтеза.')
+    }
+    if (!isTaskId(batchId)) throw new Error('Некорректный идентификатор группы задач.')
+    assertPrompt(originalPrompt)
+    return providerService.synthesizeBatch(providerId, batchId, originalPrompt)
+  })
+
+  ipcMain.handle('aggregator:cancelRuntimeProviderTask', async (event, taskId: unknown) => {
+    assertTrustedSender(event)
+    if (!isTaskId(taskId)) throw new Error('Некорректный идентификатор задачи.')
+    return providerService.cancelTask(taskId)
+  })
+
   ipcMain.handle('aggregator:getBrowserDiscovery', async (event) => {
     assertTrustedSender(event)
     return browserDiscovery.discover()

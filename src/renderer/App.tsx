@@ -5,6 +5,7 @@ import { QueryPanel } from './components/QueryPanel'
 import { ConnectionPanel } from './components/ConnectionPanel'
 import { BrowserDiscoveryPanel } from './components/BrowserDiscoveryPanel'
 import { SynthesisPanel } from './components/SynthesisPanel'
+import { RuntimeProvidersPanel } from './components/RuntimeProvidersPanel'
 import { useAggregatorController } from './use-aggregator-controller'
 
 export function App() {
@@ -106,6 +107,8 @@ export function App() {
         canCancelBatch={canCancelBatch}
         onCancelBatch={() => void cancelBatch()}
       />
+
+      <RuntimeProvidersPanel prompt={prompt} />
 
       <section className="responses-grid" aria-label="Независимые ответы">
         {MODEL_IDS.map((model) => (

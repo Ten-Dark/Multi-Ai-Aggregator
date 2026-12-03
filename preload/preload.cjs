@@ -62,10 +62,33 @@ function isAggregatorEvent(value) {
         Number.isFinite(connector.lastHeartbeatAt) && typeof connector.active === 'boolean')))
   }
 
+  if (value.type === 'runtime-task') {
+    return isTaskId(value.taskId) &&
+      typeof value.providerId === 'string' &&
+      /^[a-z0-9][a-z0-9._-]{0,63}$/.test(value.providerId) &&
+      (value.batchId === undefined || isTaskId(value.batchId)) &&
+      (value.sourceBatchId === undefined || isTaskId(value.sourceBatchId)) &&
+      (value.purpose === undefined || ['answer', 'synthesis'].includes(value.purpose)) &&
+      ['running', 'cancelling', 'done', 'error', 'cancelled'].includes(value.status) &&
+      Number.isFinite(value.updatedAt) &&
+      (value.text === undefined || typeof value.text === 'string') &&
+      (value.error === undefined || typeof value.error === 'string') &&
+      (value.partial === undefined || typeof value.partial === 'boolean')
+  }
+
   return false
 }
 
 contextBridge.exposeInMainWorld('aggregator', {
+  getRuntimeProviders: () => ipcRenderer.invoke('aggregator:getRuntimeProviders'),
+  inspectRuntimeProviders: () => ipcRenderer.invoke('aggregator:inspectRuntimeProviders'),
+  saveRuntimeProvider: (config) => ipcRenderer.invoke('aggregator:saveRuntimeProvider', config),
+  removeRuntimeProvider: (providerId) => ipcRenderer.invoke('aggregator:removeRuntimeProvider', providerId),
+  startRuntimeProviderTask: (providerId, prompt) => ipcRenderer.invoke('aggregator:startRuntimeProviderTask', providerId, prompt),
+  startRuntimeProviderBatch: (providerIds, prompt) => ipcRenderer.invoke('aggregator:startRuntimeProviderBatch', providerIds, prompt),
+  cancelRuntimeProviderTask: (taskId) => ipcRenderer.invoke('aggregator:cancelRuntimeProviderTask', taskId),
+  cancelRuntimeProviderBatch: (batchId) => ipcRenderer.invoke('aggregator:cancelRuntimeProviderBatch', batchId),
+  synthesizeRuntimeBatch: (providerId, batchId, originalPrompt) => ipcRenderer.invoke('aggregator:synthesizeRuntimeBatch', providerId, batchId, originalPrompt),
   getBrowserInfo: () => ipcRenderer.invoke('aggregator:getBrowserInfo'),
   getBrowserDiscovery: () => ipcRenderer.invoke('aggregator:getBrowserDiscovery'),
   launchBrowser: () => ipcRenderer.invoke('aggregator:launchBrowser'),
