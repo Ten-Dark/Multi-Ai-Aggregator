@@ -1,5 +1,10 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+
+// AbortSignal.timeout() does not keep Node's event loop alive. These tests use
+// in-memory PassThrough streams, so retain one handle until the suite ends.
+const eventLoopKeepAlive = setInterval(() => {}, 1_000)
+after(() => clearInterval(eventLoopKeepAlive))
 import { PassThrough } from 'node:stream'
 import { ToolRouterControlChannel } from '../dist-electron/main/mcp/tool-router-control-channel.js'
 

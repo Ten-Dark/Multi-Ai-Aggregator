@@ -266,3 +266,88 @@ test('isolates Tool Router sessions and caller tokens by Agent Profile', async (
     await fixtureB.close()
   }
 })
+
+test('releases failed handshake reservations while preserving concurrent profile isolation', async () => {
+  const server = createServer(() => undefined)
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const manager = new ToolRouterSessionManager()
+  const connection = manager.connect('pending-profile', {
+    endpoint: `http://127.0.0.1:${address.port}/mcp`,
+    callerToken: validToken,
+  })
+  let fixture
+
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await assert.rejects(
+      manager.connect('other-profile', {
+        endpoint: `http://127.0.0.1:${address.port}/mcp`,
+        callerToken: validToken,
+      }),
+      /cannot be shared across Agent Profiles/i,
+    )
+
+    await manager.closeProfile('pending-profile')
+    await assert.rejects(connection, /cancelled/i)
+
+    fixture = await createFixtureServer()
+    await manager.connect('retry-profile', {
+      endpoint: fixture.endpoint,
+      callerToken: validToken,
+    })
+    assert.deepEqual(manager.getConnectedProfiles(), ['retry-profile'])
+  } finally {
+    await manager.closeAll()
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(() => resolve()))
+    await fixture?.close()
+  }
+})
+
+test('failed handshakes do not exhaust the token fingerprint capacity', async () => {
+  const fixture = await createFixtureServer()
+  const manager = new ToolRouterSessionManager()
+
+  try {
+    for (let index = 0; index < 256; index += 1) {
+      const token = `mcpwtr_${index.toString(36).padStart(43, 'B')}`
+      await assert.rejects(manager.connect(`failed-profile-${index}`, {
+        endpoint: fixture.endpoint,
+        callerToken: token,
+      }))
+    }
+
+    await manager.connect('recovered-profile', {
+      endpoint: fixture.endpoint,
+      callerToken: validToken,
+    })
+    assert.deepEqual(manager.getConnectedProfiles(), ['recovered-profile'])
+  } finally {
+    await manager.closeAll()
+    await fixture.close()
+  }
+})
+
+test('handles concurrent tool calls through one Agent Profile session', async () => {
+  const fixture = await createFixtureServer()
+  const manager = new ToolRouterSessionManager()
+
+  try {
+    await manager.connect('concurrent-profile', { endpoint: fixture.endpoint, callerToken: validToken })
+    const results = await Promise.all(Array.from({ length: 64 }, (_, index) => manager.callTool('concurrent-profile', 'ping', {}, {
+      correlationId: `concurrent-load-${index}`,
+      deadlineAt: Date.now() + 15_000,
+    })))
+
+    assert.equal(results.length, 64)
+    assert.ok(results.every((result) => result.isError === undefined && result.content[0]?.text === 'pong'))
+  } finally {
+    await manager.closeAll()
+    await fixture.close()
+  }
+})

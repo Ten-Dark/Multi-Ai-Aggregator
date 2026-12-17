@@ -49,9 +49,11 @@ export class ToolRouterSessionManager {
     if (tokenOwner && tokenOwner !== profileId) {
       throw new Error('A Tool Router caller token cannot be shared across Agent Profiles.')
     }
-    if (!tokenOwner && this.tokenOwners.size >= MAX_TOKEN_FINGERPRINTS) {
+    const reservedTokenFingerprint = !tokenOwner
+    if (reservedTokenFingerprint && this.tokenOwners.size >= MAX_TOKEN_FINGERPRINTS) {
       throw new Error(`Tool Router token fingerprint limit (${MAX_TOKEN_FINGERPRINTS}) has been reached.`)
     }
+    // Reserve before the first await so concurrent profiles cannot claim the same token.
     this.tokenOwners.set(tokenFingerprint, profileId)
 
     const controller = new AbortController()
@@ -71,11 +73,22 @@ export class ToolRouterSessionManager {
     })()
     pending.completion = operation.then(() => undefined, () => undefined)
 
+    let connected = false
     try {
       await operation
+      connected = true
     } finally {
       options.signal?.removeEventListener('abort', abortFromCaller)
       if (this.pending.get(profileId) === pending) this.pending.delete(profileId)
+      // A failed handshake must not permanently consume capacity. Keep reservations
+      // from earlier successful sessions to prevent cross-profile token replay.
+      if (
+        !connected
+        && reservedTokenFingerprint
+        && this.tokenOwners.get(tokenFingerprint) === profileId
+      ) {
+        this.tokenOwners.delete(tokenFingerprint)
+      }
     }
   }
 
